@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="es" ng-app="tcgTournamentApp">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Arena de batalla - Proulex Academy</title>
+    
+    <!-- Google Fonts para estilo Mortal Kombat y Magic -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Teko:wght@500;700&display=swap" rel="stylesheet">
+    
+    <!-- CDNs -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://ajax.googleapis.com/ajax/libs/angularjs/1.8.2/angular.min.js"></script>
+
+    <!-- Tailwind Config adaptado a UI del Juego -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        mk: { dark: '#0a0a0a', panel: '#151515', red: '#cc0000', gold: '#d4af37', scan: '#00ffcc', blue: '#00aeef' }
+                    },
+                    fontFamily: {
+                        mk: ['Cinzel', 'serif'], // Fuente tipo Magic The Gathering / Mortal Kombat
+                        sans: ['Teko', 'sans-serif'],
+                        body: ['Teko', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { margin: 0; overflow-x: hidden; background-color: #0a0a0a; color: white; letter-spacing: 1px; }
+        #canvas-container { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; }
+        
+        .mk-border { border: 2px solid #cc0000; box-shadow: 0 0 15px rgba(204, 0, 0, 0.7); }
+        .mk-text { text-transform: uppercase; letter-spacing: 2px; }
+        .mk-title-glow { text-shadow: 0 0 15px rgba(204, 0, 0, 0.9), 0 0 5px rgba(255, 255, 255, 0.5); }
+        .mk-gold-glow { text-shadow: 0 0 20px rgba(212, 175, 55, 0.9), 0 0 5px rgba(255, 255, 255, 0.8); }
+        
+        /* Bracket Styles */
+        .bracket-container { display: flex; flex-wrap: nowrap; gap: 2rem; padding: 1rem; min-width: max-content; }
+        .bracket-col { display: flex; flex-direction: column; justify-content: space-around; min-width: 260px; position: relative; }
+        .match-box { 
+            background: linear-gradient(180deg, rgba(30,30,30,0.95) 0%, rgba(10,10,10,0.95) 100%); 
+            cursor: pointer; transition: all 0.3s ease; position: relative; border: 1px solid #444; border-radius: 4px; padding: 12px; margin: 10px 0; border-left: 4px solid #cc0000;
+        }
+        .match-box:hover { transform: scale(1.05); border-color: #d4af37; box-shadow: 0 0 25px rgba(212, 175, 55, 0.6); z-index: 10; border-left: 4px solid #d4af37; }
+        .winner-text { color: #d4af37; text-shadow: 0 0 10px rgba(212, 175, 55, 0.8); font-weight: bold; }
+        .avatar-mini { width: 35px; height: 35px; border-radius: 0%; object-fit: cover; border: 2px solid #cc0000; display: inline-block; vertical-align: middle; margin-right: 8px; box-shadow: 0 0 8px rgba(204,0,0,0.5); }
+
+        /* Carrusel 3D Giratorio */
+        .carousel-scene { width: 100%; height: 450px; perspective: 1200px; display: flex; justify-content: center; align-items: center; overflow: hidden; margin-bottom: 2rem; }
+        .carousel-container { width: 250px; height: 380px; transform-style: preserve-3d; transition: transform 1s; animation: spinCarousel infinite linear; }
+        .carousel-container:hover { animation-play-state: paused; }
+        .carousel-item { position: absolute; width: 220px; height: 350px; background: rgba(15,15,15,0.95); border: 2px solid #555; border-bottom: 4px solid #cc0000; border-radius: 8px; box-shadow: 0 0 20px rgba(204,0,0,0.4); padding: 15px; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: space-between; backface-visibility: hidden; }
+        .carousel-avatar-wrap { width: 140px; height: 140px; border: 2px solid #d4af37; overflow: hidden; margin: 10px auto; cursor: pointer; position: relative; background: #000; box-shadow: inset 0 0 15px rgba(212, 175, 55, 0.5); }
+        .carousel-avatar-wrap img { width: 100%; height: 100%; object-fit: cover; }
+        .carousel-avatar-wrap:hover::after { content: '📁 Subir Foto'; position: absolute; top:0; left:0; width:100%; height:100%; background:rgba(204,0,0,0.8); display:flex; justify-content:center; align-items:center; font-size:20px; font-family: 'Teko', sans-serif; color:white; }
+        @keyframes spinCarousel { from { transform: rotateY(0deg); } to { transform: rotateY(360deg); } }
+
+        /* Animaciones para Análisis y Simulación */
+        @keyframes fadePulse { 0% { opacity: 0; transform: scale(0.95); } 50% { opacity: 1; transform: scale(1.05); } 100% { opacity: 0; transform: scale(0.95); } }
+        .fade-pulse { animation: fadePulse 1.5s ease-in-out infinite; }
+        .ready-text { animation: zoomIn 0.5s ease-out forwards; }
+        
+        @keyframes clash { 0% { transform: scale(1) rotate(0deg); } 25% { transform: scale(1.05) rotate(3deg); } 50% { transform: scale(1.1) rotate(-3deg); } 75% { transform: scale(1.05) rotate(2deg); } 100% { transform: scale(1) rotate(0deg); } }
+        .clash-anim { animation: clash 0.4s infinite; }
+
+        /* Estilos del Tablero de Juego (Playmat) */
+        .playmat { background: #080808; border: 4px solid #333; position: relative; box-shadow: 0 0 40px rgba(204,0,0,0.3); overflow: hidden; }
+        .playmat-center-line { position: absolute; top: 50%; left: 0; width: 100%; height: 2px; background: rgba(204,0,0,0.5); transform: translateY(-50%); z-index: 0; }
+        .playmat-center-circle { position: absolute; top: 50%; left: 50%; width: 120px; height: 120px; border: 4px solid rgba(204,0,0,0.5); border-radius: 50%; transform: translate(-50%, -50%); z-index: 0; background: #080808; display: flex; align-items: center; justify-content: center; }
+        
+        .tcg-slot { border: 2px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.5); border-radius: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; overflow: hidden; transition: all 0.2s; }
+        .tcg-slot-label { position: absolute; bottom: 2px; font-size: 0.6rem; color: rgba(255,255,255,0.5); text-transform: uppercase; font-family: 'Verdana', sans-serif; letter-spacing: 0px; z-index: 30; background: rgba(0,0,0,0.8); padding: 0 4px; border-radius: 2px; border: 1px solid rgba(255,255,255,0.2); }
+        .tcg-slot img.card-front { width: 100%; height: 100%; object-fit: cover; position: absolute; top: 0; left: 0; z-index: 20; }
+        
+        /* Diseño del REVERSO DE CARTA TCG (Magic Style) */
+        .tcg-card-back {
+            background: radial-gradient(circle at center, #1a1a1a 0%, #050505 100%);
+            box-shadow: inset 0 0 12px rgba(0,0,0,0.9);
+            position: absolute;
+            inset: 0;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 2px;
+        }
+        /* Borde interior punteado elegante */
+        .tcg-card-back::after {
+            content: '';
+            position: absolute;
+            inset: 3px;
+            border: 1px dashed rgba(212, 175, 55, 0.4);
+            border-radius: 2px;
+            pointer-events: none;
+        }
+        
+        /* Dimensiones responsivas para los slots */
+        .slot-normal { width: 45px; height: 65px; }
+        .slot-active { width: 65px; height: 90px; border-color: #d4af37; box-shadow: 0 0 10px rgba(212,175,55,0.3); z-index: 20; }
+        @media (min-width: 768px) {
+            .slot-normal { width: 75px; height: 105px; }
+            .slot-active { width: 100px; height: 140px; }
+            .playmat-center-circle { width: 180px; height: 180px; }
+            .tcg-card-back::after { inset: 4px; border: 2px dashed rgba(212, 175, 55, 0.4); }
+        }
+
+        /* Upload Area */
+        .upload-area { border: 2px dashed #666; border-radius: 4px; text-align: center; padding: 25px; transition: all 0.3s; background: rgba(0,0,0,0.6); }
+        .upload-area:hover { border-color: #cc0000; background: rgba(204,0,0,0.2); box-shadow: inset 0 0 20px rgba(204,0,0,0.5); }
+        .scan-line { width: 100%; height: 4px; background: #00ffcc; box-shadow: 0 0 15px #00ffcc, 0 0 30px #00ffcc; position: absolute; top: 0; left: 0; animation: scan 1.5s linear infinite; display: none; z-index: 20; }
+        @keyframes scan { 0% { top: 0; } 100% { top: 100%; } }
+        
+        #pongCanvas { border: 4px solid #cc0000; background: #050505; box-shadow: 0 0 30px #cc0000; max-width: 100%; }
+        input[type="text"], input[type="number"] { font-size: 1.5rem; letter-spacing: 1px; }
+        input:focus { outline: none; border-color: #cc0000; box-shadow: 0 0 10px rgba(204,0,0,0.8); }
+        
+        #championModal { animation: zoomIn 0.5s ease-out; }
+        @keyframes zoomIn { from { transform: scale(0.5); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    </style>
+</head>
+<body ng-controller="TournamentController as ctrl">
+
+    <!-- Template de Angular para el Reverso de la Carta Oficial -->
+    <script type="text/ng-template" id="cardBackTemplate.html">
+        <div class="tcg-card-back">
+            <div class="text-mk-gold font-mk font-black text-[8px] md:text-sm tracking-widest drop-shadow-md">TCG</div>
+            <img src="plx.png" class="w-1/2 md:w-3/5 my-1 md:my-2 filter drop-shadow-[0_0_6px_rgba(0,174,239,0.8)] object-contain z-10" alt="Logo">
+            <div class="text-mk-gold font-mk font-black text-[6px] md:text-[10px] tracking-widest drop-shadow-md">PROULEX</div>
+        </div>
+    </script>
+
+    <div id="canvas-container"></div>
+
+    <header class="flex justify-between items-center p-4 bg-mk-dark mk-border bg-opacity-95 relative z-10 shadow-lg border-b-4 border-mk-red">
+        <div class="flex items-center space-x-4">
+            <img src="plx.png" alt="Proulex Logo" class="h-16 w-auto object-contain bg-white rounded p-1" onerror="this.src='https://via.placeholder.com/100x50?text=PLX'">
+            <div>
+                <h1 class="text-2xl md:text-4xl text-mk-red font-mk font-black mk-title-glow tracking-widest break-words">Juegos interactivos</h1>
+                <h2 class="text-lg md:text-3xl text-gray-300 font-sans tracking-widest">Proulex Academy</h2>
+            </div>
+        </div>
+        <a href="https://proulex-academy.github.io/curso-verano/" class="px-3 py-2 md:px-6 md:py-2 bg-mk-red text-white font-sans text-sm md:text-xl rounded hover:bg-red-800 transition shadow-[0_0_15px_rgba(204,0,0,0.9)] text-center uppercase tracking-wider">
+            Regresar a web<br>Curso 2026
+        </a>
+    </header>
+
+    <main class="container mx-auto p-4 relative z-10 mt-6 font-body">
+        
+        <!-- Fase 0: Configuración -->
+        <div ng-show="ctrl.phase === 'init'" class="max-w-md mx-auto bg-mk-panel p-6 md:p-10 mk-border rounded-sm shadow-2xl text-center mt-10 md:mt-20">
+            <h2 class="text-3xl md:text-4xl text-mk-gold font-mk font-black mb-6 mk-gold-glow tracking-widest break-words">KOMBATIENTES</h2>
+            <label class="block text-gray-300 mb-2 text-xl md:text-2xl uppercase tracking-wider">¿Cuántos jugadores entrarán al torneo?</label>
+            <input type="number" ng-model="ctrl.numPlayersInput" min="2" max="32" class="w-full p-3 bg-black border-2 border-gray-700 rounded-sm text-white text-center text-3xl md:text-4xl mb-8">
+            <button ng-click="ctrl.generatePlayerSlots()" class="px-6 py-3 bg-mk-red text-white font-sans text-2xl md:text-3xl rounded-sm hover:bg-red-800 w-full transition shadow-[0_0_20px_rgba(204,0,0,0.8)] uppercase tracking-widest border border-red-400">
+                Forjar Tablero
+            </button>
+        </div>
+
+        <!-- Fase 1: Registro -->
+        <div ng-show="ctrl.phase === 'setup'" class="w-full mt-4">
+            <h2 class="text-2xl md:text-4xl text-center text-mk-gold font-mk font-black mb-2 mk-gold-glow tracking-widest px-2 break-words">REGISTRO DE KOMBATIENTES ({{ctrl.players.length}})</h2>
+            <p class="text-center text-gray-400 mb-8 text-lg md:text-2xl uppercase tracking-wider">Selecciona el avatar y nombre de cada guerrero.</p>
+
+            <div class="carousel-scene">
+                <div class="carousel-container" id="carousel" ng-style="{'animation-duration': (ctrl.players.length * 2.5) + 's'}">
+                    <div class="carousel-item" ng-repeat="player in ctrl.players track by $index" ng-style="ctrl.getCarouselStyle($index, ctrl.players.length)">
+                        <div class="text-mk-gold font-mk font-bold text-2xl tracking-widest">Jugador {{$index + 1}}</div>
+                        <div class="carousel-avatar-wrap" onclick="document.getElementById('avatar-input-'+this.dataset.idx).click()" data-idx="{{$index}}">
+                            <img ng-src="{{player.avatar}}" alt="Avatar">
+                            <input type="file" id="avatar-input-{{$index}}" accept="image/*" class="hidden" onchange="angular.element(this).scope().ctrl.handleAvatarUpload(this, angular.element(this).scope().$index)">
+                        </div>
+                        <input type="text" ng-model="player.name" placeholder="NOMBRE..." class="w-full p-2 bg-black border-b-2 border-gray-600 rounded-sm text-white text-center uppercase tracking-wider text-2xl">
+                    </div>
+                </div>
+            </div>
+
+            <div class="text-center mt-12 px-4">
+                <button ng-click="ctrl.startTournament()" class="w-full md:w-auto px-6 py-4 md:px-12 md:py-4 bg-mk-red text-white font-sans text-3xl md:text-4xl rounded-sm hover:bg-red-800 transition mk-border shadow-[0_0_30px_rgba(204,0,0,1)] uppercase tracking-widest">
+                    ¡Comenzar Torneo Mortal!
+                </button>
+                <p class="text-red-500 mt-4 text-xl font-bold uppercase tracking-widest" ng-show="ctrl.error">{{ctrl.error}}</p>
+            </div>
+        </div>
+
+        <!-- Fase 2: Bracket del Torneo -->
+        <div ng-show="ctrl.phase === 'tournament'" class="w-full overflow-x-auto pb-10">
+            <h2 class="text-4xl md:text-6xl text-center text-mk-gold font-mk font-black mb-10 mk-gold-glow tracking-widest break-words">ARENA DE BATALLA</h2>
+            
+            <div class="bracket-container">
+                <div class="bracket-col" ng-repeat="round in ctrl.rounds track by $index">
+                    <h3 class="text-center text-mk-red font-mk font-bold text-2xl border-b-2 border-mk-red pb-2 mb-6 mk-title-glow tracking-widest">{{round.name}}</h3>
+                    
+                    <div ng-repeat="match in round.matches" ng-click="ctrl.openBattle(match, round.name)" class="match-box" ng-class="{'border-mk-gold shadow-[0_0_15px_rgba(212,175,55,0.5)]': match.winner, 'scale-110 shadow-[0_0_20px_rgba(204,0,0,0.6)]': $parent.$last && match.p1 && match.p2}">
+                        <div class="text-lg text-gray-500 text-center mb-3 uppercase tracking-widest">Batalla {{match.id}}</div>
+                        
+                        <div class="flex items-center justify-between mb-3" ng-class="{'text-gray-600': match.winner && match.winner.id !== match.p1.id, 'winner-text text-xl': match.winner.id === match.p1.id}">
+                            <div class="flex items-center truncate w-4/5">
+                                <img ng-if="match.p1" ng-src="{{match.p1.avatar}}" class="avatar-mini">
+                                <span class="truncate text-xl md:text-2xl uppercase tracking-wider">{{match.p1 ? match.p1.name : 'TBD'}}</span>
+                            </div>
+                            <span class="text-lg" ng-class="{'text-mk-gold': match.winner.id === match.p1.id}">⚔️</span>
+                        </div>
+                        
+                        <div class="flex items-center justify-between" ng-class="{'text-gray-600': match.winner && match.winner.id !== match.p2.id, 'winner-text text-xl': match.winner.id === match.p2.id}">
+                            <div class="flex items-center truncate w-4/5">
+                                <img ng-if="match.p2" ng-src="{{match.p2.avatar}}" class="avatar-mini">
+                                <span class="truncate text-xl md:text-2xl uppercase tracking-wider">{{match.p2 ? match.p2.name : 'TBD'}}</span>
+                            </div>
+                            <span class="text-lg" ng-class="{'text-mk-gold': match.winner.id === match.p2.id}">⚔️</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="mt-20 text-center px-4" ng-show="ctrl.champion && !ctrl.showChampionModal">
+                <h1 class="text-4xl md:text-5xl font-mk font-black text-mk-gold mk-gold-glow animate-pulse tracking-widest break-words">¡CAMPEÓN SUPREMO!</h1>
+                <div class="flex flex-col items-center justify-center mt-10">
+                    <img ng-src="{{ctrl.champion.avatar}}" class="w-32 h-32 md:w-48 md:h-48 border-4 border-mk-gold object-cover shadow-[0_0_50px_rgba(212,175,55,1)] mb-6 rounded-sm">
+                    <p class="text-4xl md:text-5xl text-white font-mk font-bold tracking-widest uppercase break-words">{{ctrl.champion.name}}</p>
+                    <button ng-click="ctrl.replayCelebration()" class="mt-6 px-4 py-2 bg-mk-red text-white font-sans text-xl md:text-2xl rounded-sm hover:bg-red-800 transition">Ver Celebración de Nuevo</button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal de Campeón y Fuegos Artificiales -->
+    <div ng-show="ctrl.showChampionModal" class="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 backdrop-blur-sm px-4">
+        <canvas id="fireworksCanvas" class="absolute inset-0 w-full h-full z-0 pointer-events-none"></canvas>
+        <div id="championModal" class="relative z-10 bg-mk-panel border-4 border-mk-gold p-6 md:p-12 rounded-xl max-w-3xl w-full text-center shadow-[0_0_80px_rgba(212,175,55,0.8)] rounded-sm">
+            <div class="absolute -top-12 md:-top-20 left-1/2 transform -translate-x-1/2 text-7xl md:text-9xl">🏆</div>
+            <h1 class="text-4xl md:text-6xl font-mk font-black text-mk-gold mk-gold-glow animate-pulse tracking-widest uppercase mt-6 md:mt-8 mb-4 md:mb-8 break-words">
+                ¡CAMPEÓN SUPREMO!
+            </h1>
+            <img ng-src="{{ctrl.champion.avatar}}" class="w-40 h-40 md:w-64 md:h-64 border-4 border-mk-red object-cover shadow-[0_0_50px_rgba(204,0,0,1)] mx-auto mb-6 rounded-sm">
+            <p class="text-4xl md:text-7xl text-white font-mk font-bold tracking-widest uppercase break-words px-2">{{ctrl.champion.name}}</p>
+            <p class="text-2xl md:text-4xl text-mk-red font-sans mt-2 md:mt-4 tracking-widest uppercase mb-8 md:mb-10 mk-title-glow px-2">HA CONQUISTADO EL TORNEO</p>
+            
+            <button ng-click="ctrl.closeChampionModal()" class="w-full md:w-auto px-6 py-3 md:px-12 md:py-4 bg-mk-red text-white font-sans text-2xl md:text-4xl rounded-sm hover:bg-red-800 transition mk-border shadow-[0_0_30px_rgba(204,0,0,1)] uppercase tracking-widest">
+                VOLVER A LA ARENA
+            </button>
+        </div>
+    </div>
+
+    <!-- Modal de Batalla (Configuración y Escaneo) -->
+    <div ng-show="ctrl.activeMatch && ctrl.battleMode === 'tcg'" class="fixed inset-0 bg-black bg-opacity-95 z-50 flex items-center justify-center p-2 font-body overflow-y-auto">
+        <div class="bg-mk-panel mk-border p-4 md:p-8 rounded-sm w-full max-w-6xl relative my-auto shadow-[0_0_50px_rgba(204,0,0,0.5)]">
+            <button ng-click="ctrl.closeBattle()" class="absolute top-2 right-4 text-4xl md:text-5xl text-gray-500 hover:text-white">&times;</button>
+            <h2 class="text-3xl md:text-5xl font-mk font-black text-mk-red text-center mb-2 mk-title-glow tracking-widest break-words">{{ctrl.activeRoundName}}</h2>
+            
+            <div class="flex flex-col md:flex-row gap-4 md:gap-8 mt-6 md:mt-8">
+                <!-- Jugador 1 -->
+                <div class="flex-1 bg-black p-4 md:p-6 rounded-sm border-2 border-gray-800 relative shadow-inner">
+                    <div class="scan-line" id="scan-p1"></div>
+                    <div class="flex items-center gap-4 mb-4 md:mb-6 border-b-2 border-gray-700 pb-2 md:pb-4">
+                        <img ng-src="{{ctrl.activeMatch.p1.avatar}}" class="w-12 h-12 md:w-16 md:h-16 border-2 border-mk-red object-cover">
+                        <h3 class="text-2xl md:text-4xl font-sans text-white truncate uppercase tracking-widest">{{ctrl.activeMatch.p1.name}}</h3>
+                    </div>
+                    
+                    <div class="upload-area mb-4 cursor-pointer" onclick="document.getElementById('file-p1').click()" ng-show="!ctrl.decks.p1.uploaded">
+                        <i class="text-4xl md:text-5xl text-gray-500 mb-2 block">🎴</i>
+                        <p class="text-xl md:text-2xl text-gray-300 font-sans tracking-widest uppercase">Cargar Deck</p>
+                    </div>
+                    
+                    <div class="text-center mt-4" ng-show="ctrl.decks.p1.uploaded && !ctrl.decks.p1.analyzed">
+                        <i class="text-4xl md:text-6xl text-mk-scan mb-2 md:mb-4 block">✔️</i>
+                        <p class="text-xl md:text-2xl text-mk-scan font-sans tracking-widest uppercase break-words">¡Deck en la Armería!</p>
+                        <p class="text-sm md:text-base text-gray-400 font-sans tracking-widest">({{ctrl.decks.p1.raw.length}} Cartas Listas)</p>
+                        <button onclick="document.getElementById('file-p1').click()" class="text-base md:text-lg text-gray-500 underline mt-4 hover:text-white font-sans tracking-widest">CAMBIAR DECK</button>
+                    </div>
+                    <input type="file" id="file-p1" multiple accept="image/*" class="hidden" onchange="angular.element(this).scope().ctrl.handleFiles(this, 'p1')">
+
+                    <div ng-show="ctrl.decks.p1.analyzed" class="mt-4 md:mt-6 bg-gray-900 p-4 rounded-sm border border-gray-700 text-center">
+                        <h4 class="text-mk-scan font-sans text-2xl md:text-3xl font-bold tracking-widest uppercase break-words">¡DECK PREPARADO!</h4>
+                    </div>
+                </div>
+                
+                <div class="flex items-center justify-center font-mk font-black text-5xl md:text-7xl text-mk-gold mk-gold-glow py-2">VS</div>
+                
+                <!-- Jugador 2 -->
+                <div class="flex-1 bg-black p-4 md:p-6 rounded-sm border-2 border-gray-800 relative shadow-inner">
+                    <div class="scan-line" id="scan-p2"></div>
+                    <div class="flex items-center gap-4 mb-4 md:mb-6 border-b-2 border-gray-700 pb-2 md:pb-4">
+                        <img ng-src="{{ctrl.activeMatch.p2.avatar}}" class="w-12 h-12 md:w-16 md:h-16 border-2 border-mk-red object-cover">
+                        <h3 class="text-2xl md:text-4xl font-sans text-white truncate uppercase tracking-widest">{{ctrl.activeMatch.p2.name}}</h3>
+                    </div>
+                    
+                    <div class="upload-area mb-4 cursor-pointer" onclick="document.getElementById('file-p2').click()" ng-show="!ctrl.decks.p2.uploaded">
+                        <i class="text-4xl md:text-5xl text-gray-500 mb-2 block">🎴</i>
+                        <p class="text-xl md:text-2xl text-gray-300 font-sans tracking-widest uppercase">Cargar Deck</p>
+                    </div>
+
+                    <div class="text-center mt-4" ng-show="ctrl.decks.p2.uploaded && !ctrl.decks.p2.analyzed">
+                        <i class="text-4xl md:text-6xl text-mk-scan mb-2 md:mb-4 block">✔️</i>
+                        <p class="text-xl md:text-2xl text-mk-scan font-sans tracking-widest uppercase break-words">¡Deck en la Armería!</p>
+                        <p class="text-sm md:text-base text-gray-400 font-sans tracking-widest">({{ctrl.decks.p2.raw.length}} Cartas Listas)</p>
+                        <button onclick="document.getElementById('file-p2').click()" class="text-base md:text-lg text-gray-500 underline mt-4 hover:text-white font-sans tracking-widest">CAMBIAR DECK</button>
+                    </div>
+                    <input type="file" id="file-p2" multiple accept="image/*" class="hidden" onchange="angular.element(this).scope().ctrl.handleFiles(this, 'p2')">
+
+                    <div ng-show="ctrl.decks.p2.analyzed" class="mt-4 md:mt-6 bg-gray-900 p-4 rounded-sm border border-gray-700 text-center">
+                        <h4 class="text-mk-scan font-sans text-2xl md:text-3xl font-bold tracking-widest uppercase break-words">¡DECK PREPARADO!</h4>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Botones Centrales -->
+            <div class="mt-8 md:mt-10 text-center flex flex-col items-center gap-4 md:gap-6 min-h-[100px]">
+                <button ng-click="ctrl.analyzeDecks()" ng-show="ctrl.canAnalyze() && !ctrl.isAnalyzing && !ctrl.decksAnalyzed" class="w-full md:w-auto px-6 py-3 md:px-10 md:py-4 bg-blue-800 font-sans text-white text-2xl md:text-3xl rounded-sm hover:bg-blue-700 transition shadow-[0_0_20px_rgba(0,0,255,0.7)] uppercase tracking-widest border border-blue-500">
+                    Analizar Cartas
+                </button>
+                
+                <div ng-show="ctrl.isAnalyzing" class="text-2xl md:text-5xl font-mk text-mk-scan mk-title-glow h-16 flex items-center justify-center uppercase tracking-widest w-full px-2 text-center">
+                    <span class="break-words" ng-class="{'fade-pulse': ctrl.analysisStep < 3, 'text-mk-gold ready-text text-3xl md:text-6xl': ctrl.analysisStep === 3}">
+                        {{ctrl.analysisText}}
+                    </span>
+                </div>
+                
+                <button ng-click="ctrl.startSimulation()" ng-show="ctrl.decksAnalyzed && !ctrl.battleResult" class="w-full md:w-auto px-6 py-4 md:px-12 md:py-5 bg-mk-red font-sans text-white text-3xl md:text-4xl rounded-sm hover:bg-red-800 transition shadow-[0_0_30px_rgba(204,0,0,0.9)] uppercase tracking-widest border border-red-400 animate-pulse mt-4">
+                    Ejecutar Batalla
+                </button>
+            </div>
+            
+            <!-- Resultados (Post-Simulación) -->
+            <div class="mt-6 md:mt-8 text-center p-4 md:p-6 bg-black border-2 border-mk-red shadow-[inset_0_0_20px_rgba(204,0,0,0.3)] animate-[zoomIn_0.5s_ease-out]" ng-show="ctrl.battleResult && !ctrl.simulatingBattle">
+                <div ng-show="!ctrl.battleResult.isTie">
+                    <h3 class="text-4xl md:text-6xl font-mk font-black text-mk-gold mt-2 md:mt-4 mk-gold-glow tracking-widest uppercase break-words">GANADOR: {{ctrl.battleResult.winner.name}}</h3>
+                    <button ng-click="ctrl.confirmWinner()" class="w-full md:w-auto mt-6 md:mt-8 px-6 py-3 md:px-10 md:py-4 bg-green-800 text-white font-sans text-2xl md:text-3xl rounded-sm hover:bg-green-700 border border-green-500 shadow-[0_0_15px_rgba(0,255,0,0.4)] uppercase tracking-widest">Avanzar en Tablero</button>
+                </div>
+
+                <div ng-show="ctrl.battleResult.isTie" class="mt-4 md:mt-6">
+                    <h3 class="text-4xl md:text-5xl font-mk font-black text-mk-red animate-pulse mk-title-glow mb-4 md:mb-6 tracking-widest break-words">¡EMPATE DETECTADO!</h3>
+                    <button ng-click="ctrl.startPongTiebreaker()" class="w-full md:w-auto px-6 py-4 md:px-10 md:py-5 bg-purple-900 text-white font-sans text-2xl md:text-3xl rounded-sm hover:bg-purple-800 shadow-[0_0_30px_rgba(128,0,128,0.9)] uppercase tracking-widest border border-purple-500">
+                        RESOLVER POR KOMBATE (PONG)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Simulación de Batalla (Tablero TCG Playmat) -->
+    <div ng-show="ctrl.simulatingBattle" class="fixed inset-0 bg-[#0a0a0a] z-[70] flex flex-col items-center justify-center p-2 md:p-6 overflow-hidden">
+        
+        <!-- Textos Superiores (Temporizador/Anuncio) -->
+        <div class="h-16 md:h-24 flex flex-col items-center justify-center w-full z-20 absolute top-4 left-0">
+            <h2 class="text-3xl md:text-7xl font-mk font-black text-mk-gold mk-gold-glow tracking-widest text-center break-words" ng-show="!ctrl.simBattleEnded">
+                ¡KOMBATE EN CURSO!
+            </h2>
+            <h2 class="text-3xl md:text-7xl font-mk font-black text-mk-red mk-title-glow tracking-widest text-center animate-pulse break-words bg-black/80 px-8 py-2 rounded border-y border-mk-red" ng-show="ctrl.simBattleEnded">
+                BATALLA TERMINADA
+            </h2>
+        </div>
+
+        <!-- PLAYMAT (Mesa de Juego 2 Jugadores) -->
+        <div class="playmat w-full max-w-5xl aspect-[3/4] md:aspect-square flex flex-col justify-between mt-12 md:mt-16 rounded-lg opacity-90 transition-opacity duration-1000" ng-class="{'opacity-40 grayscale': ctrl.simBattleEnded}">
+            
+            <!-- Elementos Centrales del Tablero -->
+            <div class="playmat-center-line"></div>
+            <div class="playmat-center-circle">
+                <span class="font-mk font-black text-mk-red text-3xl md:text-6xl mk-title-glow">VS</span>
+            </div>
+
+            <!-- JUGADOR 2 (Arriba, Invertido 180deg) -->
+            <div class="w-full h-[48%] flex flex-col justify-between p-2 md:p-6 rotate-180">
+                <!-- Fila Inferior (Desde perspectiva de P2): Side, Bench, Deck/Trash -->
+                <div class="flex justify-between w-full h-[60%]">
+                    <!-- Cartas de Premio (Side) - Izquierda -->
+                    <div class="flex flex-col gap-1 md:gap-2 justify-end">
+                        <div class="tcg-slot slot-normal"><div class="tcg-slot-label">Side</div><div ng-include="'cardBackTemplate.html'" class="w-full h-full"></div></div>
+                        <div class="tcg-slot slot-normal"><div class="tcg-slot-label">Side</div><div ng-include="'cardBackTemplate.html'" class="w-full h-full"></div></div>
+                        <div class="tcg-slot slot-normal"><div class="tcg-slot-label">Side</div><div ng-include="'cardBackTemplate.html'" class="w-full h-full"></div></div>
+                    </div>
+                    
+                    <!-- Banca (Bench) - Centro -->
+                    <div class="flex justify-center items-end gap-1 md:gap-2 h-full flex-1 px-2 md:px-8">
+                        <div class="tcg-slot slot-normal" ng-repeat="i in [0,1,2,3,4]">
+                            <div class="tcg-slot-label">Bench</div>
+                            <!-- Reverso por defecto si no hay carta mostrando -->
+                            <div class="w-full h-full absolute inset-0 z-10 transition-opacity duration-200" ng-class="{'opacity-0': ctrl.p2Sim.bench[i]}"><div ng-include="'cardBackTemplate.html'" class="w-full h-full"></div></div>
+                            <!-- Imagen simulada -->
+                            <img class="card-front" ng-show="ctrl.p2Sim.bench[i]" ng-src="{{ctrl.p2Sim.bench[i]}}">
+                        </div>
+                    </div>
+
+                    <!-- Deck & Trash - Derecha -->
+                    <div class="flex flex-col gap-2 justify-between">
+                        <div class="tcg-slot slot-normal border-mk-red/50"><div class="tcg-slot-label">Trash</div></div>
+                        <div class="tcg-slot slot-normal shadow-[0_0_10px_rgba(212,175,55,0.4)]">
+                            <div class="tcg-slot-label text-mk-gold">Deck</div>
+                            <div ng-include="'cardBackTemplate.html'" class="w-full h-full"></div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Fila Superior (Cerca del centro): Zona Activa y Estadio -->
+                <div class="flex justify-center items-end w-full h-[40%] gap-4 md:gap-8 pb-4 md:pb-8">
+                    <!-- Estadio (Opcional, a un lado) -->
+                    <div class="tcg-slot slot-normal opacity-50"><div class="tcg-slot-label">Stadium</div></div>
+                    
+                    <!-- PELEADOR ACTIVO -->
+                    <div class="tcg-slot slot-active" ng-class="{'tcg-attack-p2': !ctrl.simBattleEnded}">
+                        <div class="tcg-slot-label text-mk-gold">Active</div>
+                        <div class="w-full h-full absolute inset-0 z-10" ng-show="!ctrl.p2Sim.active"><div ng-include="'cardBackTemplate.html'" class="w-full h-full"></div></div>
+                        <img class="card-front" ng-show="ctrl.p2Sim.active" ng-src="{{ctrl.p2Sim.active}}">
+                    </div>
+                    
+                    <div class="tcg-slot slot-normal opacity-0"></div> <!-- Espaciador -->
+                </div>
+            </div>
+
+            <!-- JUGADOR 1 (Abajo, Normal) -->
+            <div class="w-full h-[48%] flex flex-col justify-between p-2 md:p-6">
+                <!-- Fila Superior (Cerca del centro): Zona Activa y Estadio -->
+                <div class="flex justify-center items-start w-full h-[40%] gap-4 md:gap-8 pt-4 md:pt-8">
+                    <div class="tcg-slot slot-normal opacity-0"></div> <!-- Espaciador -->
+                    
+                    <!-- PELEADOR ACTIVO -->
+                    <div class="tcg-slot slot-active" ng-class="{'tcg-attack-p1': !ctrl.simBattleEnded}">
+                        <div class="tcg-slot-label text-mk-gold">Active</div>
+                        <div class="w-full h-full absolute inset-0 z-10" ng-show="!ctrl.p1Sim.active"><div ng-include="'cardBackTemplate.html'" class="w-full h-full"></div></div>
+                        <img class="card-front" ng-show="ctrl.p1Sim.active" ng-src="{{ctrl.p1Sim.active}}">
+                    </div>
+                    
+                    <div class="tcg-slot slot-normal opacity-50"><div class="tcg-slot-label">Stadium</div></div>
+                </div>
+
+                <!-- Fila Inferior: Side, Bench, Deck/Trash -->
+                <div class="flex justify-between w-full h-[60%]">
+                    <!-- Cartas de Premio (Side) - Izquierda -->
+                    <div class="flex flex-col gap-1 md:gap-2 justify-end">
+                        <div class="tcg-slot slot-normal"><div class="tcg-slot-label">Side</div><div ng-include="'cardBackTemplate.html'" class="w-full h-full"></div></div>
+                        <div class="tcg-slot slot-normal"><div class="tcg-slot-label">Side</div><div ng-include="'cardBackTemplate.html'" class="w-full h-full"></div></div>
+                        <div class="tcg-slot slot-normal"><div class="tcg-slot-label">Side</div><div ng-include="'cardBackTemplate.html'" class="w-full h-full"></div></div>
+                    </div>
+                    
+                    <!-- Banca (Bench) - Centro -->
+                    <div class="flex justify-center items-end gap-1 md:gap-2 h-full flex-1 px-2 md:px-8">
+                        <div class="tcg-slot slot-normal" ng-repeat="i in [0,1,2,3,4]">
+                            <div class="tcg-slot-label">Bench</div>
+                            <!-- Reverso por defecto si no hay carta -->
+                            <div class="w-full h-full absolute inset-0 z-10 transition-opacity duration-200" ng-class="{'opacity-0': ctrl.p1Sim.bench[i]}"><div ng-include="'cardBackTemplate.html'" class="w-full h-full"></div></div>
+                            <!-- Imagen Simulada -->
+                            <img class="card-front" ng-show="ctrl.p1Sim.bench[i]" ng-src="{{ctrl.p1Sim.bench[i]}}">
+                        </div>
+                    </div>
+
+                    <!-- Deck & Trash - Derecha -->
+                    <div class="flex flex-col gap-2 justify-between">
+                        <div class="tcg-slot slot-normal shadow-[0_0_10px_rgba(212,175,55,0.4)]">
+                            <div class="tcg-slot-label text-mk-gold">Deck</div>
+                            <div ng-include="'cardBackTemplate.html'" class="w-full h-full"></div>
+                        </div>
+                        <div class="tcg-slot slot-normal border-mk-red/50"><div class="tcg-slot-label">Trash</div></div>
+                    </div>
+                </div>
+            </div>
+            
+        </div>
+
+        <!-- Resultado y Botón Cerrar (Aparece al final) -->
+        <div ng-show="ctrl.simBattleEnded" class="absolute z-50 flex items-center justify-center w-full h-full bg-black/60 pointer-events-auto">
+            <div class="text-center flex flex-col items-center bg-mk-panel border-4 border-mk-red p-8 rounded-lg shadow-[0_0_50px_rgba(204,0,0,1)] animate-[zoomIn_0.5s_ease-out] w-[90%] max-w-xl">
+                <div ng-show="ctrl.simBattleWinner">
+                    <p class="text-2xl md:text-4xl text-gray-300 font-sans tracking-widest uppercase mb-1 md:mb-2">EL GANADOR ES:</p>
+                    <img ng-src="{{ctrl.simBattleWinner.avatar}}" class="w-24 h-24 md:w-32 md:h-32 border-4 border-mk-gold mx-auto my-4 object-cover rounded-sm">
+                    <p class="text-4xl md:text-6xl font-mk font-black text-mk-gold mk-gold-glow mb-4 md:mb-8 tracking-widest uppercase break-words">{{ctrl.simBattleWinner.name}}</p>
+                </div>
+                <div ng-show="!ctrl.simBattleWinner">
+                    <p class="text-4xl md:text-6xl font-mk font-black text-mk-red mk-title-glow mb-4 md:mb-8 tracking-widest uppercase break-words">¡EMPATE ÉPICO!</p>
+                </div>
+
+                <button ng-click="ctrl.closeSimulation()" class="w-full md:w-auto px-6 py-3 md:px-12 md:py-4 bg-mk-red text-white font-sans text-2xl md:text-4xl rounded-sm hover:bg-red-800 transition border border-red-400 shadow-[0_0_30px_rgba(204,0,0,1)] uppercase tracking-widest">
+                    CERRAR VENTANA
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Pong (Desempate) -->
+    <div ng-show="ctrl.battleMode === 'pong'" class="fixed inset-0 bg-black bg-opacity-95 z-[60] flex flex-col items-center justify-center p-2 md:p-4">
+        <h2 class="text-4xl md:text-6xl font-mk font-black text-mk-gold mk-gold-glow mb-2 md:mb-4 tracking-widest break-words text-center">DESEMPATE MORTAL</h2>
+        <p class="text-gray-300 mb-2 md:mb-4 text-base md:text-2xl font-sans tracking-widest uppercase text-center">{{ctrl.activeMatch.p1.name}} (W / S) <span class="text-mk-red font-bold mx-2 md:mx-4">VS</span> {{ctrl.activeMatch.p2.name}} (FLECHAS)</p>
+        <p class="text-mk-red font-bold mb-4 md:mb-8 font-sans text-xl md:text-3xl tracking-widest uppercase mk-title-glow text-center">EL PRIMERO EN ANOTAR GANA</p>
+        <canvas id="pongCanvas" width="800" height="400" class="max-w-full"></canvas>
+    </div>
+
+    <!-- Scripts de Lógica -->
+    <script>
+        function initThreeJS() {
+            const container = document.getElementById('canvas-container');
+            const scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x0a0a0a, 0.0015);
+            const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 60;
+            const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            container.appendChild(renderer.domElement);
+
+            const geometry = new THREE.BufferGeometry();
+            const particles = 2000;
+            const positions = new Float32Array(particles * 3);
+            const colors = new Float32Array(particles * 3);
+            const color1 = new THREE.Color('#cc0000'); 
+            const color2 = new THREE.Color('#d4af37'); 
+            const color3 = new THREE.Color('#330000'); 
+
+            for (let i = 0; i < positions.length; i += 3) {
+                positions[i] = (Math.random() - 0.5) * 250;
+                positions[i + 1] = (Math.random() - 0.5) * 250;
+                positions[i + 2] = (Math.random() - 0.5) * 150;
+                const randColor = Math.random();
+                let mixedColor = randColor > 0.6 ? color1 : (randColor > 0.3 ? color2 : color3);
+                colors[i] = mixedColor.r; colors[i + 1] = mixedColor.g; colors[i + 2] = mixedColor.b;
+            }
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+            const material = new THREE.PointsMaterial({ size: 2.5, vertexColors: true, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending });
+            const particleSystem = new THREE.Points(geometry, material);
+            scene.add(particleSystem);
+
+            function animate() {
+                requestAnimationFrame(animate);
+                particleSystem.rotation.y += 0.0005;
+                const positions = particleSystem.geometry.attributes.position.array;
+                for (let i = 1; i < positions.length; i += 3) {
+                    positions[i] += 0.05;
+                    if (positions[i] > 125) positions[i] = -125;
+                }
+                particleSystem.geometry.attributes.position.needsUpdate = true;
+                renderer.render(scene, camera);
+            }
+            animate();
+            window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+        }
+        initThreeJS();
+
+        // --- SISTEMA DE FUEGOS ARTIFICIALES ---
+        let fireworksActive = false;
+        let fwAnimationFrame;
+        function initFireworks() {
+            fireworksActive = true;
+            const canvas = document.getElementById('fireworksCanvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+
+            const particles = [];
+            const colors = ['#cc0000', '#d4af37', '#ff4500', '#ffffff', '#8b0000']; 
+
+            class Particle {
+                constructor(x, y, color) {
+                    this.x = x; this.y = y; this.color = color;
+                    this.radius = Math.random() * 2.5 + 1;
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = Math.random() * 6 + 2;
+                    this.vx = Math.cos(angle) * speed;
+                    this.vy = Math.sin(angle) * speed;
+                    this.alpha = 1;
+                    this.decay = Math.random() * 0.015 + 0.015;
+                    this.gravity = 0.05;
+                }
+                update() {
+                    this.vx *= 0.98; this.vy *= 0.98;
+                    this.vy += this.gravity;
+                    this.x += this.vx; this.y += this.vy;
+                    this.alpha -= this.decay;
+                }
+                draw(ctx) {
+                    ctx.save();
+                    ctx.globalAlpha = this.alpha;
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = this.color;
+                    ctx.fill();
+                    ctx.restore();
+                }
+            }
+
+            function createExplosion(x, y) {
+                const color = colors[Math.floor(Math.random() * colors.length)];
+                for (let i = 0; i < 80; i++) {
+                    particles.push(new Particle(x, y, color));
+                }
+            }
+
+            function animateFireworks() {
+                if (!fireworksActive) return;
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                
+                if (Math.random() < 0.05) {
+                    createExplosion(Math.random() * canvas.width, Math.random() * (canvas.height / 2));
+                }
+
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    particles[i].update();
+                    particles[i].draw(ctx);
+                    if (particles[i].alpha <= 0) {
+                        particles.splice(i, 1);
+                    }
+                }
+                fwAnimationFrame = requestAnimationFrame(animateFireworks);
+            }
+            animateFireworks();
+
+            window.addEventListener('resize', () => {
+                if(canvas) { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+            });
+        }
+
+        function stopFireworks() {
+            fireworksActive = false;
+            cancelAnimationFrame(fwAnimationFrame);
+            const canvas = document.getElementById('fireworksCanvas');
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        // --- ANGULAR CONTROLLER ---
+        angular.module('tcgTournamentApp', [])
+        .controller('TournamentController', function($scope, $timeout, $interval) {
+            const ctrl = this;
+            ctrl.phase = 'init';
+            ctrl.numPlayersInput = 12;
+            ctrl.players = [];
+            ctrl.rounds = [];
+            ctrl.champion = null;
+            ctrl.showChampionModal = false;
+
+            ctrl.generatePlayerSlots = function() {
+                if (ctrl.numPlayersInput < 2) return;
+                ctrl.players = [];
+                for (let i = 0; i < ctrl.numPlayersInput; i++) {
+                    ctrl.players.push({
+                        id: 'p_' + i,
+                        name: '',
+                        avatar: 'https://via.placeholder.com/150/151515/d4af37?text=MK',
+                        deck: { raw: [], uploaded: false, images: [] }
+                    });
+                }
+                ctrl.phase = 'setup';
+            };
+
+            ctrl.getCarouselStyle = function(index, total) {
+                const angle = (360 / total) * index;
+                const translateZ = Math.round((250 / 2) / Math.tan(Math.PI / total)) + 60; 
+                return { 'transform': `rotateY(${angle}deg) translateZ(${translateZ}px)` };
+            };
+
+            ctrl.handleAvatarUpload = function(input, index) {
+                if (input.files && input.files[0]) {
+                    const reader = new FileReader();
+                    reader.onload = function(e) {
+                        $scope.$apply(() => { ctrl.players[index].avatar = e.target.result; });
+                    };
+                    reader.readAsDataURL(input.files[0]);
+                }
+            };
+
+            ctrl.startTournament = function() {
+                const validPlayers = ctrl.players.filter(p => p.name.trim() !== '');
+                if (validPlayers.length < ctrl.players.length) {
+                    ctrl.error = 'Todos los guerreros deben revelar su nombre antes del combate.';
+                    return;
+                }
+                ctrl.error = '';
+                
+                let shuffled = [...ctrl.players].sort(() => Math.random() - 0.5);
+                let N = shuffled.length;
+                let pow = Math.pow(2, Math.ceil(Math.log2(N)));
+                let byes = pow - N;
+                let round1Players = N - byes; 
+                
+                ctrl.rounds = [];
+                let currentRoundMatches = [];
+                let matchCounter = 1;
+
+                for (let i = 0; i < round1Players; i += 2) {
+                    currentRoundMatches.push({ id: matchCounter++, p1: shuffled[i], p2: shuffled[i+1], winner: null, nextId: null });
+                }
+                
+                let roundNames = ['Ronda Inicial', 'Octavos de Final', 'Cuartos de Final', 'Semifinal', 'Gran Final'];
+                let totalRounds = Math.log2(pow);
+                
+                let roundObj = { name: totalRounds === 1 ? 'Gran Final' : (round1Players > 0 ? 'Ronda 1' : 'Pase Directo'), matches: currentRoundMatches };
+                ctrl.rounds.push(roundObj);
+
+                let pendingByes = shuffled.slice(round1Players);
+                let previousMatches = [...currentRoundMatches];
+
+                for (let r = 1; r < totalRounds; r++) {
+                    let newMatches = [];
+                    let slotsNeeded = Math.pow(2, totalRounds - r);
+                    let pairs = slotsNeeded / 2;
+
+                    for (let p = 0; p < pairs; p++) {
+                        let match = { id: matchCounter++, p1: null, p2: null, winner: null, nextId: null, p1Source: null, p2Source: null };
+                        if (pendingByes.length > 0) match.p1 = pendingByes.shift();
+                        else if (previousMatches.length > 0) {
+                            let prev = previousMatches.shift();
+                            prev.nextId = match.id; match.p1Source = prev.id;
+                        }
+
+                        if (pendingByes.length > 0) match.p2 = pendingByes.shift();
+                        else if (previousMatches.length > 0) {
+                            let prev = previousMatches.shift();
+                            prev.nextId = match.id; match.p2Source = prev.id;
+                        }
+                        newMatches.push(match);
+                    }
+                    
+                    let nameIdx = roundNames.length - (totalRounds - r);
+                    ctrl.rounds.push({ name: roundNames[nameIdx > 0 ? nameIdx : 0], matches: newMatches });
+                    previousMatches = [...newMatches];
+                }
+                ctrl.phase = 'tournament';
+            };
+
+            ctrl.battleMode = 'tcg';
+            ctrl.activeMatch = null;
+            ctrl.activeRoundName = '';
+            
+            ctrl.decks = { p1: { raw: [], uploaded: false, analyzed: false, images: [] }, p2: { raw: [], uploaded: false, analyzed: false, images: [] } };
+            
+            ctrl.isAnalyzing = false;
+            ctrl.analysisStep = 0;
+            ctrl.analysisText = '';
+            ctrl.decksAnalyzed = false;
+            
+            ctrl.simulatingBattle = false;
+            ctrl.p1Sim = { active: '', bench: ['', '', '', '', ''] };
+            ctrl.p2Sim = { active: '', bench: ['', '', '', '', ''] };
+            ctrl.simBattleEnded = false;
+            ctrl.simBattleWinner = null;
+            let battleIntervalPromise;
+
+            ctrl.openBattle = function(match, roundName) {
+                if (!match.p1 || !match.p2) return alert("Aún faltan kombatientes en esta arena.");
+                if (match.winner && !confirm("La sangre ya se derramó aquí. ¿Deseas reescribir la historia?")) return;
+                
+                ctrl.activeMatch = match;
+                ctrl.activeRoundName = roundName;
+                ctrl.battleMode = 'tcg';
+                ctrl.battleResult = null;
+                ctrl.simulatingBattle = false;
+                
+                ctrl.isAnalyzing = false;
+                ctrl.decksAnalyzed = false;
+                
+                ctrl.decks = { 
+                    p1: { 
+                        raw: match.p1.deck ? match.p1.deck.raw : [], 
+                        uploaded: match.p1.deck ? match.p1.deck.uploaded : false,
+                        images: match.p1.deck && match.p1.deck.images ? match.p1.deck.images : [],
+                        analyzed: false 
+                    }, 
+                    p2: { 
+                        raw: match.p2.deck ? match.p2.deck.raw : [], 
+                        uploaded: match.p2.deck ? match.p2.deck.uploaded : false,
+                        images: match.p2.deck && match.p2.deck.images ? match.p2.deck.images : [],
+                        analyzed: false 
+                    } 
+                };
+            };
+            ctrl.closeBattle = function() { ctrl.activeMatch = null; };
+
+            ctrl.handleFiles = function(inputElement, playerKey) {
+                if(inputElement.files.length === 0) return;
+                
+                let rawData = [];
+                let imageList = [];
+                
+                Array.from(inputElement.files).forEach(file => {
+                    rawData.push({ name: file.name, size: file.size });
+                    
+                    if(file.type.startsWith('image/')) {
+                        const reader = new FileReader();
+                        reader.onload = (e) => {
+                            $scope.$apply(() => {
+                                imageList.push(e.target.result);
+                            });
+                        };
+                        reader.readAsDataURL(file);
+                    }
+                });
+                
+                $scope.$apply(() => {
+                    let targetPlayer = ctrl.activeMatch[playerKey];
+                    targetPlayer.deck = { raw: rawData, uploaded: true, images: imageList };
+                    
+                    ctrl.decks[playerKey].raw = rawData;
+                    ctrl.decks[playerKey].uploaded = true;
+                    ctrl.decks[playerKey].images = imageList;
+                    ctrl.decks[playerKey].analyzed = false;
+                    
+                    ctrl.decksAnalyzed = false;
+                    ctrl.battleResult = null;
+                });
+            };
+
+            ctrl.canAnalyze = function() { return ctrl.decks.p1.uploaded && ctrl.decks.p2.uploaded; };
+
+            ctrl.analyzeDecks = function() {
+                ctrl.isAnalyzing = true;
+                document.getElementById('scan-p1').style.display = 'block';
+                document.getElementById('scan-p2').style.display = 'block';
+                
+                ctrl.analysisStep = 0;
+                ctrl.analysisText = 'Analizando Fortalezas...';
+                
+                $timeout(() => {
+                    ctrl.analysisStep = 1;
+                    ctrl.analysisText = 'Analizando Potenciadores...';
+                }, 3000);
+                
+                $timeout(() => {
+                    ctrl.analysisStep = 2;
+                    ctrl.analysisText = 'Analizando Energías...';
+                }, 6000);
+                
+                $timeout(() => {
+                    ctrl.analysisStep = 3;
+                    ctrl.analysisText = '¡Listos para la batalla!';
+                    
+                    document.getElementById('scan-p1').style.display = 'none';
+                    document.getElementById('scan-p2').style.display = 'none';
+                    
+                    const getScore = (raw) => {
+                        if(raw.length === 0) return Math.floor(Math.random() * 50);
+                        let hash = 0; raw.forEach(f => hash += f.size);
+                        let randomDraw = Math.floor(Math.random() * 30);
+                        return (hash % 50) + 20 + randomDraw; 
+                    };
+
+                    ctrl.battleData = {
+                        p1: { score: getScore(ctrl.decks.p1.raw) },
+                        p2: { score: getScore(ctrl.decks.p2.raw) }
+                    };
+                    
+                    ctrl.decks.p1.analyzed = true; 
+                    ctrl.decks.p2.analyzed = true; 
+                }, 9000);
+                
+                $timeout(() => {
+                    ctrl.isAnalyzing = false;
+                    ctrl.decksAnalyzed = true;
+                }, 10500);
+            };
+
+            ctrl.startSimulation = function() {
+                let s1 = ctrl.battleData.p1.score;
+                let s2 = ctrl.battleData.p2.score;
+                
+                if (s1 === s2) {
+                    ctrl.battleResult = { score1: s1, score2: s2, isTie: true, winner: null };
+                } else {
+                    ctrl.battleResult = { score1: s1, score2: s2, winner: s1 > s2 ? ctrl.activeMatch.p1 : ctrl.activeMatch.p2, isTie: false };
+                }
+
+                ctrl.simulatingBattle = true;
+                ctrl.simBattleEnded = false;
+                ctrl.simBattleWinner = null;
+                
+                // Reiniciar campos a vacío (para que muestren el reverso de carta por defecto)
+                ctrl.p1Sim = { active: '', bench: ['', '', '', '', ''] };
+                ctrl.p2Sim = { active: '', bench: ['', '', '', '', ''] };
+                
+                let p1Imgs = ctrl.decks.p1.images && ctrl.decks.p1.images.length > 0 ? ctrl.decks.p1.images : [];
+                let p2Imgs = ctrl.decks.p2.images && ctrl.decks.p2.images.length > 0 ? ctrl.decks.p2.images : [];
+
+                battleIntervalPromise = $interval(() => {
+                    // P1
+                    if(p1Imgs.length > 0) {
+                        ctrl.p1Sim.active = p1Imgs[Math.floor(Math.random() * p1Imgs.length)];
+                        for(let i=0; i<5; i++) {
+                            // 50% de probabilidad de mostrar una carta, 50% de mostrar el reverso
+                            if(Math.random() > 0.5) ctrl.p1Sim.bench[i] = p1Imgs[Math.floor(Math.random() * p1Imgs.length)];
+                            else ctrl.p1Sim.bench[i] = '';
+                        }
+                    }
+                    // P2
+                    if(p2Imgs.length > 0) {
+                        ctrl.p2Sim.active = p2Imgs[Math.floor(Math.random() * p2Imgs.length)];
+                        for(let i=0; i<5; i++) {
+                            if(Math.random() > 0.5) ctrl.p2Sim.bench[i] = p2Imgs[Math.floor(Math.random() * p2Imgs.length)];
+                            else ctrl.p2Sim.bench[i] = '';
+                        }
+                    }
+                }, 600); 
+
+                $timeout(() => {
+                    $interval.cancel(battleIntervalPromise);
+                    ctrl.simBattleEnded = true;
+                    ctrl.simBattleWinner = ctrl.battleResult.winner;
+                }, 12000);
+            };
+
+            ctrl.closeSimulation = function() {
+                ctrl.simulatingBattle = false;
+            };
+
+            ctrl.confirmWinner = function() {
+                ctrl.activeMatch.winner = ctrl.battleResult.winner;
+                
+                if (ctrl.activeMatch.nextId) {
+                    for (let r of ctrl.rounds) {
+                        for (let m of r.matches) {
+                            if (m.id === ctrl.activeMatch.nextId) {
+                                if (m.p1Source === ctrl.activeMatch.id) m.p1 = ctrl.battleResult.winner;
+                                else m.p2 = ctrl.battleResult.winner;
+                            }
+                        }
+                    }
+                } else {
+                    ctrl.champion = ctrl.battleResult.winner;
+                    ctrl.showChampionModal = true;
+                    $timeout(() => { initFireworks(); }, 100);
+                }
+                ctrl.closeBattle();
+            };
+
+            ctrl.closeChampionModal = function() {
+                ctrl.showChampionModal = false;
+                stopFireworks();
+            };
+
+            ctrl.replayCelebration = function() {
+                ctrl.showChampionModal = true;
+                $timeout(() => { initFireworks(); }, 100);
+            };
+
+            let pongAnimFrame;
+            ctrl.startPongTiebreaker = function() {
+                ctrl.battleMode = 'pong';
+                $timeout(() => initPong(), 100);
+            };
+
+            function initPong() {
+                const canvas = document.getElementById('pongCanvas');
+                const ctx = canvas.getContext('2d');
+                
+                let ball = { x: canvas.width/2, y: canvas.height/2, r: 10, dx: 7, dy: 7, speed: 7 };
+                if(Math.random() > 0.5) ball.dx *= -1;
+                if(Math.random() > 0.5) ball.dy *= -1;
+
+                let p1 = { x: 20, y: canvas.height/2 - 50, w: 15, h: 100, dy: 0, score: 0 };
+                let p2 = { x: canvas.width - 35, y: canvas.height/2 - 50, w: 15, h: 100, dy: 0, score: 0 };
+                let paddleSpeed = 9;
+                let keys = {};
+
+                window.addEventListener('keydown', e => { keys[e.code] = true; });
+                window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+                function draw() {
+                    ctx.fillStyle = '#050505'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.fillStyle = '#cc0000';
+                    ctx.shadowBlur = 15; ctx.shadowColor = '#cc0000';
+                    ctx.fillRect(p1.x, p1.y, p1.w, p1.h);
+                    ctx.fillRect(p2.x, p2.y, p2.w, p2.h);
+                    
+                    ctx.fillStyle = '#d4af37';
+                    ctx.shadowColor = '#d4af37';
+                    ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2); ctx.fill(); ctx.closePath();
+                    
+                    ctx.shadowBlur = 0;
+                    ctx.setLineDash([15, 15]); ctx.beginPath(); ctx.moveTo(canvas.width/2, 0); ctx.lineTo(canvas.width/2, canvas.height); ctx.strokeStyle = '#333'; ctx.stroke();
+                }
+
+                function update() {
+                    if(keys['KeyW'] && p1.y > 0) p1.y -= paddleSpeed;
+                    if(keys['KeyS'] && p1.y < canvas.height - p1.h) p1.y += paddleSpeed;
+                    if(keys['ArrowUp'] && p2.y > 0) p2.y -= paddleSpeed;
+                    if(keys['ArrowDown'] && p2.y < canvas.height - p2.h) p2.y += paddleSpeed;
+
+                    ball.x += ball.dx; ball.y += ball.dy;
+                    if(ball.y + ball.r > canvas.height || ball.y - ball.r < 0) ball.dy *= -1;
+
+                    let hitP1 = ball.x - ball.r < p1.x + p1.w && ball.y > p1.y && ball.y < p1.y + p1.h;
+                    let hitP2 = ball.x + ball.r > p2.x && ball.y > p2.y && ball.y < p2.y + p2.h;
+                    
+                    if (hitP1 || hitP2) {
+                        ball.dx *= -1.05; 
+                        let paddle = hitP1 ? p1 : p2;
+                        let hitPoint = ball.y - (paddle.y + paddle.h/2);
+                        ball.dy = hitPoint * 0.25; 
+                    }
+
+                    if (ball.x < 0) { endPong(ctrl.activeMatch.p2); return; } 
+                    else if (ball.x > canvas.width) { endPong(ctrl.activeMatch.p1); return; }
+
+                    draw();
+                    pongAnimFrame = requestAnimationFrame(update);
+                }
+                update();
+            }
+
+            function endPong(winner) {
+                cancelAnimationFrame(pongAnimFrame);
+                $scope.$apply(() => {
+                    ctrl.battleMode = 'tcg';
+                    ctrl.battleResult.isTie = false;
+                    ctrl.battleResult.winner = winner;
+                });
+            }
+        });
+    </script>
+</body>
+</html>
